@@ -19,7 +19,7 @@ The monitor supplies both the selector and trainer. Registered models feed the s
 Use CPython 3.13 and uv on macOS and Windows. Keep one Python package for the application and reusable research code. This assumes ordinary market monitoring and broker API calls with no sub-millisecond latency requirement. Revisit the runtime if profiling shows a bottleneck or a required broker SDK limits Python support.
 
 - Declare dependencies in `pyproject.toml`, pin the Python minor version in `.python-version`, and commit `uv.lock`. Recreate the local `.venv` on each machine. Use any editor with that interpreter.
-- Use pytest for tests and Ruff for linting and formatting. Keep Jupyter and plotting tools in a research dependency group. Add ML dependencies only when a model needs them.
+- Explicitly type variables, parameters and returns. Run isort, Black, Flake8, strict mypy and offline pytest before every commit via pre-commit. Ruff remains an optional additional lint check. Keep Jupyter and plotting tools in a research dependency group. Add ML dependencies only when a model needs them.
 - The existing `environment.yml` specifies Python 3.10 and a Windows installation path. Retain it during migration. Inventory notebook imports, verify them against the new environment on both systems, then retire the old file. Reconsider Conda if required native packages are unavailable through uv.
 - After migration, verify clean checkouts with `uv sync --locked`, `uv run pytest` and `uv run ruff check .` on both systems. Include a recorded-data smoke test that requires no credentials.
 

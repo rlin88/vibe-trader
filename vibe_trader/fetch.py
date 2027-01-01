@@ -8,10 +8,33 @@ from contextlib import closing
 from dataclasses import astuple, dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import NotRequired, Self, TypedDict
 from zoneinfo import ZoneInfo
 
 import httpx
 from dotenv import dotenv_values
+
+StockRow = TypedDict(
+    "StockRow",
+    {"T": str, "t": int, "o": float, "h": float, "l": float, "c": float, "v": float},
+)
+
+
+class Summary(TypedDict):
+    status: str
+    adjusted: bool
+    resultsCount: int
+    results: list[StockRow]
+    next_url: NotRequired[str]
+
+
+DemoResponse = TypedDict(
+    "DemoResponse",
+    {
+        "Meta Data": dict[str, str],
+        "Time Series (Daily)": dict[str, dict[str, str]],
+    },
+)
 
 
 @dataclass(frozen=True)
@@ -24,8 +47,8 @@ class Bar:
     close: float
     volume: float
 
-    def __post_init__(self):
-        prices = self.open, self.high, self.low, self.close
+    def __post_init__(self: Self) -> None:
+        prices: tuple[float, ...] = self.open, self.high, self.low, self.close
         if not self.symbol.strip() or not all(
             map(math.isfinite, (*prices, self.volume))
         ):
@@ -39,17 +62,17 @@ class Bar:
             raise ValueError(f"Inconsistent prices or volume for {self.symbol}")
 
 
-def massive(client, session, key):
+def massive(client: httpx.Client, session: date, key: str | None) -> list[Bar]:
     if not key:
         raise ValueError("Set MASSIVE_API_KEY in the environment or project .env")
-    response = client.get(
+    response: httpx.Response = client.get(
         f"https://api.massive.com/v2/aggs/grouped/locale/us/market/stocks/{session}",
         params={"adjusted": "true", "include_otc": "false"},
         headers={"Authorization": f"Bearer {key}"},
     )
     response.raise_for_status()
-    payload = response.json()
-    rows = payload.get("results", [])
+    payload: Summary = response.json()
+    rows: list[StockRow] = payload.get("results", [])
     if payload.get("status") != "OK" or payload.get("adjusted") is not True:
         raise ValueError("Expected a successful split-adjusted response")
     if not rows:
@@ -58,7 +81,7 @@ def massive(client, session, key):
         )
     if payload.get("resultsCount") != len(rows) or payload.get("next_url"):
         raise ValueError("Incomplete daily response")
-    bars = []
+    bars: list[Bar] = []
     for row in rows:
         if (
             datetime.fromtimestamp(row["t"] / 1000, ZoneInfo("America/New_York")).date()
@@ -66,23 +89,31 @@ def massive(client, session, key):
         ):
             raise ValueError("Unexpected trading date")
         bars.append(
-            Bar(row["T"], session.isoformat(), *(float(row[k]) for k in "ohlcv"))
+            Bar(
+                row["T"],
+                session.isoformat(),
+                row["o"],
+                row["h"],
+                row["l"],
+                row["c"],
+                row["v"],
+            )
         )
     if len({b.symbol for b in bars}) != len(bars):
         raise ValueError("Duplicate symbol in daily response")
     return bars
 
 
-def demo(client):
-    response = client.get(
+def demo(client: httpx.Client) -> list[Bar]:
+    response: httpx.Response = client.get(
         "https://www.alphavantage.co/query",
         params={"function": "TIME_SERIES_DAILY", "symbol": "IBM", "apikey": "demo"},
     )
     response.raise_for_status()
-    payload = response.json()
+    payload: DemoResponse = response.json()
     if payload["Meta Data"]["2. Symbol"] != "IBM" or not payload["Time Series (Daily)"]:
         raise ValueError("Unexpected IBM demo response")
-    fields = ("1. open", "2. high", "3. low", "4. close", "5. volume")
+    fields: tuple[str, ...] = ("1. open", "2. high", "3. low", "4. close", "5. volume")
     return [
         Bar(
             "IBM", date.fromisoformat(day).isoformat(), *(float(row[k]) for k in fields)
@@ -91,9 +122,9 @@ def demo(client):
     ]
 
 
-def save(path, source, bars):
+def save(path: Path, source: str, bars: list[Bar]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    now = datetime.now(UTC).isoformat()
+    now: str = datetime.now(UTC).isoformat()
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("""CREATE TABLE IF NOT EXISTS daily_bars (
             source TEXT, symbol TEXT, session TEXT, open REAL, high REAL,
@@ -110,9 +141,11 @@ def save(path, source, bars):
         )
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group(required=True)
+def main() -> None:
+    parser: argparse.ArgumentParser = argparse.ArgumentParser(description=__doc__)
+    mode: argparse._MutuallyExclusiveGroup = parser.add_mutually_exclusive_group(
+        required=True
+    )
     mode.add_argument(
         "--date", type=date.fromisoformat, help="Massive US session YYYY-MM-DD"
     )
@@ -120,13 +153,15 @@ def main():
         "--demo", action="store_true", help="Alpha Vantage IBM daily sample"
     )
     parser.add_argument("--db", type=Path, default=Path("data/market.sqlite3"))
-    args = parser.parse_args()
+    args: argparse.Namespace = parser.parse_args()
+    source: str
+    bars: list[Bar]
     try:
         with httpx.Client(timeout=30, trust_env=False) as client:
             if args.demo:
                 source, bars = "alpha_demo_raw", demo(client)
             else:
-                key = os.getenv("MASSIVE_API_KEY") or dotenv_values(
+                key: str | None = os.getenv("MASSIVE_API_KEY") or dotenv_values(
                     ".env", interpolate=False
                 ).get("MASSIVE_API_KEY")
                 source, bars = "massive_adjusted", massive(client, args.date, key)
@@ -134,7 +169,7 @@ def main():
     except httpx.HTTPStatusError as exc:
         parser.exit(
             1,
-            f"Provider HTTP {exc.response.status_code}. Check access, quota and date.\n",
+            f"Provider HTTP {exc.response.status_code}. Check access and quota.\n",
         )
     except (
         httpx.RequestError,
@@ -146,12 +181,14 @@ def main():
         parser.exit(1, f"Request or response error ({type(exc).__name__}).\n")
     except (ValueError, OSError, sqlite3.Error) as exc:
         parser.exit(1, f"{exc}\n")
-    latest = max(bars, key=lambda b: b.session)
+    latest: Bar = max(bars, key=lambda b: b.session)
     print(
-        f"{source}: {len(bars)} bars, {len({b.symbol for b in bars})} symbols saved to {args.db}"
+        f"{source}: {len(bars)} bars, {len({b.symbol for b in bars})} symbols "
+        f"saved to {args.db}"
     )
     print(
-        f"{latest.session} {latest.symbol} close {latest.close} volume {latest.volume:g}"
+        f"{latest.session} {latest.symbol} close {latest.close} "
+        f"volume {latest.volume:g}"
     )
 
 
