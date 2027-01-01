@@ -4,3 +4,10 @@
 *.h5
 *.hdf5
 *.ipynb_checkpoints/
+.venv/
+.env*
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.uv-cache/
+/data/
