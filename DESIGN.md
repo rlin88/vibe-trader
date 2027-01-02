@@ -132,6 +132,12 @@ Vibe Trader is closed source. The repository [notice](LICENSE) grants no public 
 
 Keep Vibe Trader independent of Roblox. Do not access or use Roblox workspaces or materials from them for any project work. Do not store or share project materials in those workspaces. See [project instructions](AGENTS.md).
 
+## 013 · Daily market dashboard · Implemented
+
+FastAPI serves a local React/TypeScript build and read-only market and history endpoints. The All symbols tab starts in descending order of close times volume. Starred tickers are saved in browser local storage for the Selected tab until shared watchlist storage is introduced. Both tabs read the same split-adjusted close and compare with the exact previous NYSE session. Never substitute an older observation when a session is missing.
+
+The UI rereads SQLite every minute. With a configured key, the backend checks for missing summaries for the two most recent completed trading sessions on startup and every 30 minutes, using 21:00 New York time as the daily cutoff. Longer backfills use the CLI. The displayed session date identifies the data vintage. Selected symbols will need a separate cadence when streaming is connected. Chart windows count available daily observations. Volume color follows close versus open.
+
 ## Open questions
 
 - Which screening rules, security types and maximum data age should qualify for selection? Which economic series matter first?
@@ -148,3 +154,15 @@ Keep Vibe Trader independent of Roblox. Do not access or use Roblox workspaces o
 - Expanded watchlist monitoring to automatic US market screening. The live subscription cap applies only to the shortlist.
 - Confirmed four MVP functions including model training, testing and registration. Set the live shortlist to 10–30 stocks and reserved automated trading for the next phase.
 - Adopted proprietary terms for project-owned material going forward. Earlier grants remain unaffected.
+
+## 014 · Daily strategy plugins · Implemented
+
+The backend runs explicitly registered, versioned Python strategies on demand. Strict Pydantic models validate inputs. A plugin requests daily fields and a session count, receives independent pandas matrices for the requested universe, and returns one explained evaluation per symbol. Whole missing sessions abort the run. Plugins handle missing individual observations. Pinned symbols consume capacity first. Eligible scores rank descending with alphabetical ties. Never fill shortfalls with rejected candidates.
+
+SQLite stores successful requests with resolved defaults, input fingerprints, ordered selections and all evaluations. The fingerprint detects changed inputs but does not archive historical data vintages. This implementation uses the current Massive adjusted cache, including non-common securities. Model loading, shared feature computation, automated dispatch and updates to live subscriptions remain future work.
+
+## 015 · Auto Selector · Implemented
+
+Place Auto Selector beside Market monitor. List registered strategies with descriptions on the left and show ranked results for the dashboard session on the right. Stack the panels on narrow screens. Strategy metadata supplies the score label and format. Day % is the prior-session change, separate from the strategy score.
+
+The UI previews default parameters without writing selection history. Show the top 10, 20 or 30 eligible results. Opening a symbol shows its chart. Only an explicit star action changes the user's watchlist.
