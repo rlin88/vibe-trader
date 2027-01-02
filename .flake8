@@ -1,4 +1,4 @@
 [flake8]
 max-line-length = 88
 extend-ignore = E203
-extend-exclude = .venv,.uv-cache,.mypy_cache
+extend-exclude = .venv,.uv-cache,.mypy_cache,node_modules,web/dist
